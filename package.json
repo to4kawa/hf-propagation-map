@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "npx --yes serve public -l 8080",
     "build": "node scripts/noop-build.mjs",
-    "test": "node --test tests/geo.test.js tests/propagation.test.js"
+    "test": "node --test tests/geo.test.js tests/propagation.test.js tests/input.test.js"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

@@ -20,14 +20,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function bindDisplayToggles() {
-  const ids = [
-    ['show-hop1', () => ({ hops: { 1: document.getElementById('show-hop1').checked } })],
-    ['show-hop2', () => ({ hops: { 2: document.getElementById('show-hop2').checked } })],
-    ['show-site1', () => ({ sites: { 0: document.getElementById('show-site1').checked } })],
-    ['show-site2', () => ({ sites: { 1: document.getElementById('show-site2').checked } })],
-    ['show-site3', () => ({ sites: { 2: document.getElementById('show-site3').checked } })],
-  ];
-  for (const [id] of ids) {
+  for (const id of ['show-hop1', 'show-hop2', 'show-site1', 'show-site2', 'show-site3']) {
     const el = document.getElementById(id);
     if (!el) continue;
     el.addEventListener('change', applyDisplayToggles);
@@ -35,76 +28,7 @@ function bindDisplayToggles() {
 }
 
 function applyDisplayToggles() {
-  MapControl.setVisibility({
-    hops: {
-      1: document.getElementById('show-hop1').checked,
-      2: document.getElementById('show-hop2').checked,
-    },
-    sites: {
-      0: document.getElementById('show-site1').checked,
-      1: document.getElementById('show-site2').checked,
-      2: document.getElementById('show-site3').checked,
-    },
-  });
-  MapControl.redrawAll(lastResults);
-}
-
-function zoneRow(label, zone) {
-  if (!zone || !zone.reachable) {
-    return `<tr><td>${label}</td><td>到達なし</td></tr>`;
-  }
-  return `<tr><td>${label}</td><td>${zone.minKm.toFixed(0)} – ${zone.maxKm.toFixed(0)} km</td></tr>`;
-}
-
-function resultHtml(siteIndex, result) {
-  const hop1 = result.zones?.find((z) => z.hop === 1);
-  const hop2 = result.zones?.find((z) => z.hop === 2);
-  const skipKm = hop1?.reachable ? hop1.minKm : 0;
-  return (
-    `<div class="result-item"><h3>地点${siteIndex}</h3><table>` +
-    `<tr><td>周波数</td><td>${result.frequency} MHz</td></tr>` +
-    `<tr><td>foF2</td><td>${result.foF2.toFixed(2)} MHz</td></tr>` +
-    `<tr><td>スキップ（目安）</td><td>${skipKm > 0 ? `0 – ${skipKm.toFixed(0)} km` : '—'}</td></tr>` +
-    zoneRow('1ホップ到達帯', hop1) +
-    zoneRow('2ホップ到達帯', hop2) +
-    `<tr><td>最遠到達</td><td>${result.maxDistanceKm.toFixed(0)} km</td></tr>` +
-    `</table></div>`
-  );
-}
-
-function calculate() {
-  lastResults = [];
-  MapControl.clearAll();
-  const isDaytime = document.getElementById('time-day').checked;
-  const txPowerW = parseFloat(document.getElementById('tx-power').value) || 100;
-  const txGainDbi = parseFloat(document.getElementById('tx-gain').value) || 0;
-  const sunspotNumber = parseInt(document.getElementById('sunspot').value, 10) || 70;
-  const rxSensitivityDbm = parseFloat(document.getElementById('sensitivity').value) || -120;
-  const rows = [];
-
-  // Keep toggle state in MapControl before draw
   applyDisplayTogglesFromDomOnly();
-
-  for (let i = 1; i <= 3; i++) {
-    const lat = parseFloat(document.getElementById(`lat${i}`).value);
-    const lon = parseFloat(document.getElementById(`lon${i}`).value);
-    const freqMHz = parseFloat(document.getElementById(`freq${i}`).value);
-    if ([lat, lon, freqMHz].some(Number.isNaN)) continue;
-    const result = Propagation.calculateCoverage({
-      lat,
-      lon,
-      freqMHz,
-      txPowerW,
-      txGainDbi,
-      isDaytime,
-      sunspotNumber,
-      rxSensitivityDbm,
-    });
-    lastResults.push(result);
-    rows.push(resultHtml(i, result));
-  }
-
-  document.getElementById('results').innerHTML = rows.join('');
   MapControl.redrawAll(lastResults);
 }
 
@@ -120,4 +44,79 @@ function applyDisplayTogglesFromDomOnly() {
       2: document.getElementById('show-site3').checked,
     },
   });
+}
+
+function zoneRow(label, zone) {
+  if (!zone || !zone.reachable) {
+    return `<tr><td>${label}</td><td>到達なし</td></tr>`;
+  }
+  return `<tr><td>${label}</td><td>${zone.minKm.toFixed(0)} – ${zone.maxKm.toFixed(0)} km</td></tr>`;
+}
+
+function resultHtml(siteIndex, result) {
+  const hop1 = result.zones?.find((z) => z.hop === 1);
+  const hop2 = result.zones?.find((z) => z.hop === 2);
+  const skipKm = hop1?.reachable ? hop1.minKm : 0;
+  return (
+    `<div class="result-item"><h3>地点${siteIndex}</h3><table>` +
+    `<tr><td>位置</td><td>${result.txLocation.lat.toFixed(6)}, ${result.txLocation.lon.toFixed(6)}</td></tr>` +
+    `<tr><td>周波数</td><td>${result.frequency} MHz</td></tr>` +
+    `<tr><td>foF2</td><td>${result.foF2.toFixed(2)} MHz</td></tr>` +
+    `<tr><td>スキップ（目安）</td><td>${skipKm > 0 ? `0 – ${skipKm.toFixed(0)} km` : '—'}</td></tr>` +
+    zoneRow('1ホップ到達帯', hop1) +
+    zoneRow('2ホップ到達帯', hop2) +
+    `<tr><td>最遠到達</td><td>${result.maxDistanceKm.toFixed(0)} km</td></tr>` +
+    `</table></div>`
+  );
+}
+
+function calculate() {
+  lastResults = [];
+  MapControl.clearAll();
+  const isDaytime = document.getElementById('time-day').checked;
+  const txPowerW = Input.parseNumber(document.getElementById('tx-power').value) || 100;
+  const txGainDbi = Input.parseNumber(document.getElementById('tx-gain').value) || 0;
+  const sunspotNumber = parseInt(document.getElementById('sunspot').value, 10) || 70;
+  const rxSensitivityDbm = Input.parseNumber(document.getElementById('sensitivity').value);
+  const sens = Number.isFinite(rxSensitivityDbm) ? rxSensitivityDbm : -120;
+  const rows = [];
+  const errors = [];
+
+  applyDisplayTogglesFromDomOnly();
+
+  for (let i = 1; i <= 3; i++) {
+    const latRaw = document.getElementById(`lat${i}`).value.trim();
+    const lonRaw = document.getElementById(`lon${i}`).value.trim();
+    const freqRaw = document.getElementById(`freq${i}`).value.trim();
+    // Skip completely empty site slots
+    if (!latRaw && !lonRaw && !freqRaw) continue;
+
+    const site = Input.readSite(i);
+    if (!site) {
+      errors.push(`地点${i}: 緯度・経度・周波数を確認してください`);
+      continue;
+    }
+
+    const result = Propagation.calculateCoverage({
+      lat: site.lat,
+      lon: site.lon,
+      freqMHz: site.freqMHz,
+      txPowerW,
+      txGainDbi,
+      isDaytime,
+      sunspotNumber,
+      rxSensitivityDbm: sens,
+    });
+    lastResults.push(result);
+    rows.push(resultHtml(i, result));
+  }
+
+  if (errors.length) {
+    rows.unshift(
+      `<div class="result-item" style="border-color:#a44"><h3>入力エラー</h3><p class="hint">${errors.join('<br>')}</p></div>`
+    );
+  }
+
+  document.getElementById('results').innerHTML = rows.join('');
+  MapControl.redrawAll(lastResults);
 }

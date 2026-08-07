@@ -50,10 +50,17 @@ const Propagation = {
 
   /**
    * Adaptive ring resolution: denser samples for larger radii (fewer long chords).
+   * Extra density when the ring approaches a pole (high |lat| + large radius),
+   * where longitude jumps explode and Leaflet draws world-crossing chords.
    */
-  azimuthStepsForDistance(distanceKm) {
+  azimuthStepsForDistance(distanceKm, txLat = 0) {
     if (!(distanceKm > 0)) return 96;
-    return Math.min(256, Math.max(96, Math.round(distanceKm / 25)));
+    let steps = Math.min(256, Math.max(96, Math.round(distanceKm / 25)));
+    const angularDeg = (distanceKm / this.EARTH_RADIUS_KM) * (180 / Math.PI);
+    const peakLat = Math.min(90, Math.abs(txLat) + angularDeg);
+    if (peakLat > 80) steps = Math.min(360, Math.round(steps * 1.5));
+    if (peakLat > 85) steps = Math.min(360, Math.round(steps * 1.25));
+    return steps;
   },
 
   /**
@@ -93,7 +100,7 @@ const Propagation = {
 
   /** Sample a closed great-circle ring around TX at fixed distance. */
   sampleRing(lat, lon, distanceKm, azimuthSteps) {
-    const steps = azimuthSteps || this.azimuthStepsForDistance(distanceKm);
+    const steps = azimuthSteps || this.azimuthStepsForDistance(distanceKm, lat);
     const points = [];
     if (!(distanceKm > 0) || typeof Geo === 'undefined') return points;
     for (let i = 0; i < steps; i++) {

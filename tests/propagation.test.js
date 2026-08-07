@@ -154,12 +154,18 @@ test('2hop has more path loss than 1hop at same distance', () => {
 });
 
 test('adaptive azimuth steps increase with distance', () => {
-  const small = Propagation.azimuthStepsForDistance(500);
-  const large = Propagation.azimuthStepsForDistance(7000);
+  const small = Propagation.azimuthStepsForDistance(500, 35);
+  const large = Propagation.azimuthStepsForDistance(7000, 35);
   assert.ok(small >= 96);
   assert.ok(large > small);
-  assert.ok(large <= 256);
+  assert.ok(large <= 360);
   assert.ok(large >= 96);
+});
+
+test('high-latitude TX gets denser steps when ring nears pole', () => {
+  const mid = Propagation.azimuthStepsForDistance(5000, 35);
+  const high = Propagation.azimuthStepsForDistance(5000, 45.42);
+  assert.ok(high >= mid);
 });
 
 test('large ring uses denser sampling than min floor', () => {

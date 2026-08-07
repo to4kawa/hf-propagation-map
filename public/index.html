@@ -37,22 +37,23 @@
       </section>
       <section class="panel">
         <h2>地点1</h2>
-        <label>緯度 <input id="lat1" type="number" step="0.000001" min="-90" max="90"></label>
-        <label>経度 <input id="lon1" type="number" step="0.000001" min="-180" max="180"></label>
-        <label>周波数(MHz) <input id="freq1" type="number" step="0.1" min="3" max="30"></label>
+        <label>緯度 <input id="lat1" type="text" inputmode="decimal" autocomplete="off" placeholder="例: 45.418960"></label>
+        <label>経度 <input id="lon1" type="text" inputmode="decimal" autocomplete="off" placeholder="例: 141.667391"></label>
+        <label>周波数(MHz) <input id="freq1" type="number" step="any" min="3" max="30"></label>
       </section>
       <section class="panel">
         <h2>地点2</h2>
-        <label>緯度 <input id="lat2" type="number" step="0.000001" min="-90" max="90"></label>
-        <label>経度 <input id="lon2" type="number" step="0.000001" min="-180" max="180"></label>
-        <label>周波数(MHz) <input id="freq2" type="number" step="0.1" min="3" max="30"></label>
+        <label>緯度 <input id="lat2" type="text" inputmode="decimal" autocomplete="off"></label>
+        <label>経度 <input id="lon2" type="text" inputmode="decimal" autocomplete="off"></label>
+        <label>周波数(MHz) <input id="freq2" type="number" step="any" min="3" max="30"></label>
       </section>
       <section class="panel">
         <h2>地点3</h2>
-        <label>緯度 <input id="lat3" type="number" step="0.000001" min="-90" max="90"></label>
-        <label>経度 <input id="lon3" type="number" step="0.000001" min="-180" max="180"></label>
-        <label>周波数(MHz) <input id="freq3" type="number" step="0.1" min="3" max="30"></label>
+        <label>緯度 <input id="lat3" type="text" inputmode="decimal" autocomplete="off"></label>
+        <label>経度 <input id="lon3" type="text" inputmode="decimal" autocomplete="off"></label>
+        <label>周波数(MHz) <input id="freq3" type="number" step="any" min="3" max="30"></label>
       </section>
+      <p class="hint" style="margin:0 0 8px">Google Maps の緯度経度をそのまま貼れます（小数は自動で6桁に正規化）。「緯度, 経度」を片方に貼っても分割します。</p>
       <div class="actions">
         <button id="btn-calculate">計算</button>
         <button id="btn-csv">CSV出力</button>
@@ -66,6 +67,7 @@
   <script src="js/propagation.js"></script>
   <script src="js/map.js"></script>
   <script src="js/csv.js"></script>
+  <script src="js/input.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

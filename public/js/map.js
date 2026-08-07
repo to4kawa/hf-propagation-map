@@ -35,8 +35,9 @@ const MapControl = {
   },
 
   /**
-   * Unwrap longitudes so consecutive ring points stay continuous around the TX.
-   * Prevents a world-spanning band across the antimeridian (Japan/Pacific).
+   * Unwrap longitudes so consecutive ring points stay continuous.
+   * Prefer walking the ring (prev-relative) so pole-encircling rings
+   * (high-lat TX + large hop2) do not jump ±360° under TX-centered unwrap.
    */
   unwrapLon(lon, centerLon) {
     let x = lon;
@@ -45,20 +46,79 @@ const MapControl = {
     return x;
   },
 
+  /**
+   * Convert ring samples to Leaflet latlngs with continuous longitude.
+   */
   pointsToLatLngs(points, centerLon) {
-    return points.map((p) => [p.lat, this.unwrapLon(p.lon, centerLon)]);
+    if (!points.length) return [];
+    const out = [];
+    let prev = this.unwrapLon(points[0].lon, centerLon);
+    out.push([points[0].lat, prev]);
+    for (let i = 1; i < points.length; i++) {
+      let x = points[i].lon;
+      while (x - prev > 180) x -= 360;
+      while (x - prev < -180) x += 360;
+      prev = x;
+      out.push([points[i].lat, x]);
+    }
+    return out;
+  },
+
+  /**
+   * Densify a ring in bearing space when consecutive lon jumps are large
+   * (antimeridian or polar passages).
+   */
+  densifyRing(txLat, txLon, distanceKm, points, maxJumpDeg = 10) {
+    if (!points || points.length < 3 || typeof Geo === 'undefined') return points || [];
+    const out = [];
+    const n = points.length;
+    for (let i = 0; i < n; i++) {
+      const a = points[i];
+      const b = points[(i + 1) % n];
+      out.push(a);
+
+      // provisional consecutive unwrap
+      let lonA = a.lon;
+      let lonB = b.lon;
+      while (lonB - lonA > 180) lonB -= 360;
+      while (lonB - lonA < -180) lonB += 360;
+      const jump = Math.abs(lonB - lonA);
+      const nearPole = Math.abs(a.lat) > 82 || Math.abs(b.lat) > 82;
+      if (jump <= maxJumpDeg && !nearPole) continue;
+
+      let brg0 = a.bearing;
+      let brg1 = b.bearing;
+      if (brg1 <= brg0) brg1 += 360;
+      const span = brg1 - brg0;
+      const parts = Math.min(48, Math.max(2, Math.ceil(Math.max(jump, nearPole ? 20 : 0) / maxJumpDeg)));
+      for (let k = 1; k < parts; k++) {
+        const brg = (brg0 + (span * k) / parts) % 360;
+        const dest = Geo.destinationPoint(txLat, txLon, brg, distanceKm);
+        out.push({
+          bearing: brg,
+          distanceKm,
+          lat: dest.lat,
+          lon: dest.lon,
+        });
+      }
+    }
+    return out;
   },
 
   /**
    * Annulus: outer ring, inner ring reversed (hole) for Leaflet polygon.
    * hop2 with fillOpacity 0 still uses annulus so dashed outer+inner edges show the band.
    */
-  drawAnnulus(centerLon, outerPoints, innerPoints, style) {
+  drawAnnulus(txLat, txLon, outerPoints, innerPoints, style) {
     if (!outerPoints || outerPoints.length < 3) return null;
-    const outer = this.pointsToLatLngs(outerPoints, centerLon);
+    const distOut = outerPoints[0].distanceKm;
+    const denseOuter = this.densifyRing(txLat, txLon, distOut, outerPoints);
+    const outer = this.pointsToLatLngs(denseOuter, txLon);
     const rings = [outer];
     if (innerPoints && innerPoints.length >= 3) {
-      const inner = this.pointsToLatLngs(innerPoints, centerLon).slice().reverse();
+      const distIn = innerPoints[0].distanceKm;
+      const denseInner = this.densifyRing(txLat, txLon, distIn, innerPoints);
+      const inner = this.pointsToLatLngs(denseInner, txLon).slice().reverse();
       rings.push(inner);
     }
     return L.polygon(rings, style).addTo(this.map);
@@ -68,7 +128,8 @@ const MapControl = {
     if (this.visibility.sites[index] === false) return;
 
     const color = this.COLORS[index % this.COLORS.length];
-    const centerLon = coverageData.txLocation.lon;
+    const txLat = coverageData.txLocation.lat;
+    const txLon = coverageData.txLocation.lon;
     const polygons = [];
     const zones = coverageData.zones || [];
 
@@ -77,7 +138,7 @@ const MapControl = {
       if (this.visibility.hops[z.hop] === false) continue;
 
       const hopStyle = this.HOP_STYLE[z.hop] || this.HOP_STYLE[1];
-      const poly = this.drawAnnulus(centerLon, z.outerRing, z.innerRing, {
+      const poly = this.drawAnnulus(txLat, txLon, z.outerRing, z.innerRing, {
         color,
         fillColor: color,
         fillOpacity: hopStyle.fillOpacity,
@@ -89,16 +150,20 @@ const MapControl = {
         poly.bindPopup(
           `<b>地点${index + 1} · ${z.hop}ホップ</b><br>` +
             `${z.minKm.toFixed(0)} – ${z.maxKm.toFixed(0)} km<br>` +
-            `周波数: ${coverageData.frequency} MHz`
+            `周波数: ${coverageData.frequency} MHz<br>` +
+            `TX: ${txLat.toFixed(6)}, ${txLon.toFixed(6)}`
         );
         polygons.push(poly);
       }
     }
 
-    const marker = L.circleMarker(
-      [coverageData.txLocation.lat, coverageData.txLocation.lon],
-      { radius: 6, color, fillColor: color, fillOpacity: 1, weight: 2 }
-    ).addTo(this.map);
+    const marker = L.circleMarker([txLat, txLon], {
+      radius: 6,
+      color,
+      fillColor: color,
+      fillOpacity: 1,
+      weight: 2,
+    }).addTo(this.map);
     marker.bindPopup(this.popupHtml(coverageData, index));
     this.layers.push({ polygons, marker, siteIndex: index });
   },
