@@ -1,0 +1,135 @@
+# HF propagation map — 1-hop / 2-hop skip-zone implementation plan
+# Status: approved for implementation
+# Date: 2026-08-08
+# Context: Filled disks incorrectly imply coverage inside the skip zone.
+#          HF skywave lands in hop annuli; 2-hop is included in v1 of this work.
+
+meta:
+  title: hop-zones-1-2
+  goal: >
+    Express HF skywave as annular coverage bands for hop=1 and hop=2,
+    with an unfilled skip zone near the transmitter.
+  non_goals:
+    - Real-time ionosphere (NOAA/SWPC)
+    - ITU-R P.533/P.534 full model
+    - Terrain / DEM
+    - Directional antenna patterns
+    - Groundwave layer (optional later)
+
+physics_model:
+  name: geometric_scale_option_1
+  ionosphere_height_km: 300
+  earth_radius_km: 6371
+  one_hop_max_km: "2 * R * acos(R / (R + h))  # ~3836 km"
+  one_hop_min_km: "max(50, hopDistance(elevation=60deg))  # high-angle floor"
+  two_hop:
+    max_km: "2 * one_hop_max"
+    min_km: "one_hop_max + one_hop_min  # outer start after 1-hop landings"
+  path_loss:
+    free_space: "20*log10(D_km) + 20*log10(f_MHz) + 32.44"
+    # Effective path length for hop n uses total ground range D (multi-hop path ~ longer);
+    # absorption and reflection scale with hop count.
+    absorption_db_per_hop: { day: 10, night: 3 }
+    reflection_loss_db_per_hop: 3
+    effective_distance_for_fspl: "D_km * (1 + 0.15 * (hop - 1))  # mild multi-hop path stretch"
+  muf:
+    foF2_day: "0.5 * (1 + 0.01 * SSN) * 10"
+    foF2_night: 3
+    muf_at_distance: "foF2 * (1 + 2.2 * clamp(d / one_hop_max, 0, 1))"
+    # For hop=2, evaluate MUF at per-hop segment length ≈ D/hop
+  reachability: "rx_dbm >= sensitivity_dbm AND freq_MHz <= muf"
+
+data_model:
+  calculateCoverage_returns:
+    txLocation: { lat: number, lon: number }
+    frequency: number
+    foF2: number
+    params: object
+    zones:
+      - hop: 1
+        minKm: number
+        maxKm: number
+        reachable: boolean
+      - hop: 2
+        minKm: number
+        maxKm: number
+        reachable: boolean
+    # Summary compatibility fields
+    minDistanceKm: "innermost reachable zone min (0 if none)"
+    maxDistanceKm: "outermost reachable zone max (0 if none)"
+    # Legacy outer ring samples kept for CSV / debug (outermost max)
+    coveragePoints: "azimuth samples at outermost maxKm (optional; may be empty)"
+
+visualization:
+  type: annulus_per_zone
+  skip_zone: unfilled_hole_inside_hop1_min
+  hop1:
+    fillOpacity: 0.28
+    weight: 2
+  hop2:
+    fillOpacity: 0.12
+    weight: 1.5
+    dashArray: "6 4"
+  site_colors: ["#e6194B", "#3cb44b", "#4363d8"]
+  antimeridian: unwrap_longitude_relative_to_tx
+  leaflet: "L.polygon([outerRing, innerRingReversed]) for hole"
+
+ui_results:
+  per_site_table:
+    - frequency
+    - foF2
+    - hop1_min_max
+    - hop2_min_max_or_none
+    - skip_distance_note
+  csv_columns:
+    - site
+    - hop
+    - frequency_MHz
+    - tx_lat
+    - tx_lon
+    - bearing_deg
+    - ring  # inner|outer
+    - distance_km
+    - point_lat
+    - point_lon
+    - foF2_MHz
+    - tx_power_W
+    - day_night
+
+implementation_steps:
+  - id: 1
+    file: docs/plans/hop-zones-1-2.yaml
+    action: record_this_plan
+  - id: 2
+    file: public/js/propagation.js
+    action: zones_array_1hop_2hop_power_muf
+  - id: 3
+    file: public/js/map.js
+    action: drawAnnulus_common_draw_zones
+  - id: 4
+    file: public/js/app.js
+    action: results_table_per_hop
+  - id: 5
+    file: public/js/csv.js
+    action: export_zones_rings
+  - id: 6
+    file: tests/propagation.test.js
+    action: zone_ordering_caps_power
+  - id: 7
+    file: docs/propagation-model.md
+    action: document_zones
+
+tests:
+  - one_hop_max_between_3500_4200
+  - hop1_max_le_one_hop_geometric
+  - hop2_max_le_2x_one_hop
+  - hop2_min_ge_hop1_max_when_both_reachable
+  - no_artificial_wobble_constant_radius_per_ring
+  - japan_unwrap_consecutive_lon_jump_lt_40
+  - high_freq_may_drop_hop2_or_all
+  - zones_empty_when_freq_above_muf
+
+future:
+  - elevation_sweep_model_replace_scale_heuristics
+  - optional_groundwave_disk
+  - signal_strength_contours_inside_annuli

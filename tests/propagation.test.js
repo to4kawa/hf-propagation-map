@@ -11,16 +11,6 @@ test('geo destinationPoint returns numeric coords', () => {
   assert.equal(Number.isFinite(p.lon), true);
 });
 
-test('coverage returns points', () => {
-  const r = Propagation.calculateCoverage({
-    lat: 35.6762,
-    lon: 139.6503,
-    freqMHz: 14,
-  });
-  assert.ok(r.coveragePoints.length > 0);
-  assert.ok(r.maxDistanceKm >= 0);
-});
-
 test('daytime foF2 higher than night for same SSN', () => {
   const day = Propagation.estimateFoF2(true, 70);
   const night = Propagation.estimateFoF2(false, 70);
@@ -38,19 +28,72 @@ test('one-hop max is about 3800 km for 300 km ionosphere', () => {
   assert.ok(d > 3500 && d < 4200);
 });
 
-test('coverage radius does not exceed one-hop max', () => {
+test('coverage returns hop zones', () => {
   const r = Propagation.calculateCoverage({
     lat: 35.6762,
     lon: 139.6503,
-    freqMHz: 2.6,
-    isDaytime: false,
-    sunspotNumber: 61,
+    freqMHz: 14,
+    isDaytime: true,
   });
-  assert.ok(r.maxDistanceKm <= Propagation.maxOneHopKm() + 1);
-  assert.ok(r.maxDistanceKm === r.coveragePoints[0]?.distanceKm || r.maxDistanceKm === 0);
-  // no artificial wobble: all azimuths same distance
-  const dists = new Set(r.coveragePoints.map((p) => p.distanceKm));
-  assert.equal(dists.size, 1);
+  assert.ok(Array.isArray(r.zones));
+  assert.equal(r.zones.length, 2);
+  assert.equal(r.zones[0].hop, 1);
+  assert.equal(r.zones[1].hop, 2);
+});
+
+test('hop1 max does not exceed geometric one-hop', () => {
+  const r = Propagation.calculateCoverage({
+    lat: 35.6762,
+    lon: 139.6503,
+    freqMHz: 7,
+    isDaytime: true,
+    sunspotNumber: 70,
+  });
+  const hop1 = r.zones.find((z) => z.hop === 1);
+  if (hop1.reachable) {
+    assert.ok(hop1.maxKm <= Propagation.maxOneHopKm() + 1);
+    assert.ok(hop1.minKm > 0);
+    assert.ok(hop1.minKm <= hop1.maxKm);
+  }
+});
+
+test('hop2 max does not exceed 2x one-hop and sits outside hop1', () => {
+  const r = Propagation.calculateCoverage({
+    lat: 35.6762,
+    lon: 139.6503,
+    freqMHz: 7,
+    isDaytime: true,
+    sunspotNumber: 100,
+    txPowerW: 100,
+  });
+  const hop1 = r.zones.find((z) => z.hop === 1);
+  const hop2 = r.zones.find((z) => z.hop === 2);
+  const cap = 2 * Propagation.maxOneHopKm() + 1;
+  if (hop2.reachable) {
+    assert.ok(hop2.maxKm <= cap);
+    assert.ok(hop2.minKm <= hop2.maxKm);
+    if (hop1.reachable) {
+      assert.ok(hop2.minKm >= hop1.maxKm - 50, '2hop should start near/after 1hop outer');
+    }
+  }
+});
+
+test('rings have constant radius (no wobble)', () => {
+  const r = Propagation.calculateCoverage({
+    lat: 35.6762,
+    lon: 139.6503,
+    freqMHz: 7,
+    isDaytime: true,
+  });
+  for (const z of r.zones) {
+    if (!z.reachable) continue;
+    const outerD = new Set(z.outerRing.map((p) => p.distanceKm));
+    const innerD = new Set(z.innerRing.map((p) => p.distanceKm));
+    assert.equal(outerD.size, 1);
+    assert.equal(innerD.size, 1);
+    assert.equal([...outerD][0], z.maxKm);
+    assert.equal([...innerD][0], z.minKm);
+  }
 });
 
 test('Japan-centered ring longitudes unwrap continuously', () => {
@@ -67,12 +110,43 @@ test('Japan-centered ring longitudes unwrap continuously', () => {
     while (x - center < -180) x += 360;
     return x;
   };
-  const xs = r.coveragePoints.map((p) => unwrap(p.lon));
+  const hop1 = r.zones.find((z) => z.hop === 1);
+  assert.ok(hop1?.reachable, 'expected hop1 for 7 MHz day');
+  const xs = hop1.outerRing.map((p) => unwrap(p.lon));
   for (let i = 0; i < xs.length; i++) {
-    const a = xs[i];
-    const b = xs[(i + 1) % xs.length];
-    const jump = Math.abs(a - b);
-    // consecutive points on a ~3800 km circle must not jump halfway around the world
+    const jump = Math.abs(xs[i] - xs[(i + 1) % xs.length]);
     assert.ok(jump < 40, `lon jump too large at ${i}: ${jump}`);
   }
+});
+
+test('very high frequency may eliminate coverage', () => {
+  const r = Propagation.calculateCoverage({
+    lat: 35.6762,
+    lon: 139.6503,
+    freqMHz: 30,
+    isDaytime: false,
+    sunspotNumber: 10,
+  });
+  assert.equal(r.maxDistanceKm, 0);
+  assert.ok(r.zones.every((z) => !z.reachable));
+});
+
+test('2hop has more path loss than 1hop at same distance', () => {
+  const p1 = Propagation.calculateReceivedPower({
+    txPowerW: 100,
+    txGainDbi: 0,
+    distanceKm: 5000,
+    freqMHz: 14,
+    isDaytime: true,
+    hop: 1,
+  });
+  const p2 = Propagation.calculateReceivedPower({
+    txPowerW: 100,
+    txGainDbi: 0,
+    distanceKm: 5000,
+    freqMHz: 14,
+    isDaytime: true,
+    hop: 2,
+  });
+  assert.ok(p2 < p1);
 });
