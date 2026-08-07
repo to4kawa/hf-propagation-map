@@ -50,12 +50,13 @@ MUF ≈ foF2 × (1 + 2.2 × x)
 ## 受信電力（hop 次数付き）
 
 ```
-pathKm = D_km × (1 + 0.15 × (hop - 1))
+pathKm = D_km × (1 + 0.35 × (hop - 1))
 FSPL = 20×log10(pathKm) + 20×log10(f_MHz) + 32.44
 吸収 = hop × (10 dB 昼 / 3 dB 夜)
 反射損失 = hop × 3 dB
+追加マルチホップ損失 = 12 dB × (hop - 1)
 
-rx = P_tx(dBm) + G_tx − FSPL − 吸収 − 反射
+rx = P_tx(dBm) + G_tx − FSPL − 吸収 − 反射 − 追加損失
 ```
 
 ## 到達帯（zones）
@@ -64,17 +65,23 @@ rx = P_tx(dBm) + G_tx − FSPL − 吸収 − 反射
 
 | hop | 内容 | 地図 |
 |-----|------|------|
-| 1 | D1_min – D1_max の円環 | 濃い半透明 |
-| 2 | D2_min – D2_max の円環 | 薄い破線境界 |
+| 1 | D1_min – D1_max の円環 | 半透明塗り（主表示） |
+| 2 | D2_min – D2_max の円環 | **破線アウトラインのみ**（fill なし） |
 
 - **スキップゾーン**: 0 – hop1.minKm（塗らない＝穴）
 - hop 間ギャップ: hop1.max ～ hop2.min（塗らない）
 
 ## 地図描画
 
-- 方位 72 分割の大圏リング
+- 方位分割は距離適応: `clamp(round(D/25), 96, 256)`（大きい 2hop ほど密）
 - 送信経度基準で経度 unwrap（日付変更線対策）
 - Leaflet `polygon([outer, innerReversed])` でホール付き円環
+- UI: 1hop/2hop・地点1–3 の表示トグル（再計算なしで再描画）
+
+## 検証メモ（phase1 後）
+
+`test_result/2hop_propagation_wrong.png`: 日本のスキップ＋1hop は概ね良好（~70%）。  
+課題は 2hop の巨大塗り・折れ線弦・3 地点重畳 → phase2 でアウトライン化・密サンプリング・レイヤ切替・2hop 損失強化。
 
 ## 制約
 

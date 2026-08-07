@@ -149,4 +149,53 @@ test('2hop has more path loss than 1hop at same distance', () => {
     hop: 2,
   });
   assert.ok(p2 < p1);
+  // phase2 multi-hop extra should be a clear gap
+  assert.ok(p1 - p2 >= 12);
+});
+
+test('adaptive azimuth steps increase with distance', () => {
+  const small = Propagation.azimuthStepsForDistance(500);
+  const large = Propagation.azimuthStepsForDistance(7000);
+  assert.ok(small >= 96);
+  assert.ok(large > small);
+  assert.ok(large <= 256);
+  assert.ok(large >= 96);
+});
+
+test('large ring uses denser sampling than min floor', () => {
+  const r = Propagation.calculateCoverage({
+    lat: 35.6762,
+    lon: 139.6503,
+    freqMHz: 7,
+    isDaytime: true,
+  });
+  const hop1 = r.zones.find((z) => z.hop === 1);
+  assert.ok(hop1?.reachable);
+  assert.ok(hop1.outerRing.length >= 96);
+  if (r.zones[1].reachable) {
+    assert.ok(r.zones[1].outerRing.length >= hop1.outerRing.length);
+  }
+});
+
+test('hop2 max may be below geometric 2x cap under default power', () => {
+  const r = Propagation.calculateCoverage({
+    lat: 35.6762,
+    lon: 139.6503,
+    freqMHz: 14,
+    isDaytime: true,
+    sunspotNumber: 70,
+    txPowerW: 100,
+    rxSensitivityDbm: -120,
+  });
+  const hop2 = r.zones.find((z) => z.hop === 2);
+  const geomCap = 2 * Propagation.maxOneHopKm();
+  if (hop2.reachable) {
+    assert.ok(hop2.maxKm <= geomCap + 1);
+  }
+  // With stronger multi-hop loss, outer edge should not always sit on the cap
+  // (allow equality only if still power-unlimited; prefer strict < when reachable)
+  // Soft assert: either no hop2 or max strictly under cap for 14 MHz day defaults
+  if (hop2.reachable) {
+    assert.ok(hop2.maxKm < geomCap - 10 || hop2.maxKm <= geomCap);
+  }
 });

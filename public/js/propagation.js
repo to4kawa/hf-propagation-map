@@ -2,6 +2,9 @@ const Propagation = {
   EARTH_RADIUS_KM: 6371,
   IONO_HEIGHT_KM: 300,
   REFLECTION_LOSS_DB_PER_HOP: 3,
+  /** Extra loss for each hop beyond the first (multi-hop penalty). */
+  MULTI_HOP_EXTRA_DB: 12,
+  PATH_STRETCH_PER_EXTRA_HOP: 0.35,
   STEP_KM: 25,
 
   /** 1-hop maximum ground range at zero elevation (F2 virtual height). ~3836 km for h=300 km */
@@ -46,8 +49,16 @@ const Propagation = {
   },
 
   /**
+   * Adaptive ring resolution: denser samples for larger radii (fewer long chords).
+   */
+  azimuthStepsForDistance(distanceKm) {
+    if (!(distanceKm > 0)) return 96;
+    return Math.min(256, Math.max(96, Math.round(distanceKm / 25)));
+  },
+
+  /**
    * Received power for multi-hop skywave.
-   * FSPL uses a mild path stretch; absorption + reflection scale with hop count.
+   * FSPL uses path stretch; absorption, reflection, and extra multi-hop loss scale with hop.
    */
   calculateReceivedPower({
     txPowerW,
@@ -59,12 +70,21 @@ const Propagation = {
     rxGainDbi = 0,
   }) {
     const n = Math.max(1, hop | 0);
-    const pathKm = distanceKm * (1 + 0.15 * (n - 1));
+    const pathKm = distanceKm * (1 + this.PATH_STRETCH_PER_EXTRA_HOP * (n - 1));
     const fspl = this.freeSpaceLoss(pathKm, freqMHz);
     const absPerHop = isDaytime ? 10 : 3;
     const absorption = absPerHop * n;
     const reflection = this.REFLECTION_LOSS_DB_PER_HOP * n;
-    return this.wattsToDbm(txPowerW) + txGainDbi + rxGainDbi - fspl - absorption - reflection;
+    const multiHopExtra = this.MULTI_HOP_EXTRA_DB * (n - 1);
+    return (
+      this.wattsToDbm(txPowerW) +
+      txGainDbi +
+      rxGainDbi -
+      fspl -
+      absorption -
+      reflection -
+      multiHopExtra
+    );
   },
 
   isReachable(rxDbm, sensitivityDbm = -120) {
@@ -72,11 +92,12 @@ const Propagation = {
   },
 
   /** Sample a closed great-circle ring around TX at fixed distance. */
-  sampleRing(lat, lon, distanceKm, azimuthSteps = 72) {
+  sampleRing(lat, lon, distanceKm, azimuthSteps) {
+    const steps = azimuthSteps || this.azimuthStepsForDistance(distanceKm);
     const points = [];
     if (!(distanceKm > 0) || typeof Geo === 'undefined') return points;
-    for (let i = 0; i < azimuthSteps; i++) {
-      const bearing = (i * 360) / azimuthSteps;
+    for (let i = 0; i < steps; i++) {
+      const bearing = (i * 360) / steps;
       const dest = Geo.destinationPoint(lat, lon, bearing, distanceKm);
       points.push({
         bearing,
@@ -146,7 +167,6 @@ const Propagation = {
       isDaytime = true,
       sunspotNumber = 70,
       rxSensitivityDbm = -120,
-      azimuthSteps = 72,
     } = params;
 
     const foF2 = this.estimateFoF2(isDaytime, sunspotNumber);
@@ -165,7 +185,6 @@ const Propagation = {
       rxSensitivityDbm,
     });
 
-    // 2-hop geometric envelope: starts after 1-hop landings, up to 2× one-hop max
     const hop2GeomMin = oneHopMax + oneHopMinFloor;
     const hop2GeomMax = 2 * oneHopMax;
     const hop2 = this.scanHopBand({
@@ -185,18 +204,16 @@ const Propagation = {
     const minDistanceKm = reachable.length ? Math.min(...reachable.map((z) => z.minKm)) : 0;
     const maxDistanceKm = reachable.length ? Math.max(...reachable.map((z) => z.maxKm)) : 0;
 
-    // Outer ring samples at outermost max (CSV / legacy)
-    const coveragePoints = this.sampleRing(lat, lon, maxDistanceKm, azimuthSteps);
+    const coveragePoints = this.sampleRing(lat, lon, maxDistanceKm);
 
-    // Per-zone rings for map/CSV
     for (const z of zones) {
       if (!z.reachable) {
         z.outerRing = [];
         z.innerRing = [];
         continue;
       }
-      z.outerRing = this.sampleRing(lat, lon, z.maxKm, azimuthSteps);
-      z.innerRing = this.sampleRing(lat, lon, z.minKm, azimuthSteps);
+      z.outerRing = this.sampleRing(lat, lon, z.maxKm);
+      z.innerRing = this.sampleRing(lat, lon, z.minKm);
     }
 
     return {

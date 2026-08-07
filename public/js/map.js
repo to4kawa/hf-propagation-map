@@ -4,7 +4,13 @@ const MapControl = {
   COLORS: ['#e6194B', '#3cb44b', '#4363d8'],
   HOP_STYLE: {
     1: { fillOpacity: 0.28, weight: 2, dashArray: null },
-    2: { fillOpacity: 0.12, weight: 1.5, dashArray: '6 4' },
+    // Phase2: outline-only reference (no fill wash on hemisphere-scale 2hop)
+    2: { fillOpacity: 0, weight: 2, dashArray: '6 4' },
+  },
+  /** { hops: {1:bool, 2:bool}, sites: {0:bool,1:bool,2:bool} } */
+  visibility: {
+    hops: { 1: true, 2: true },
+    sites: { 0: true, 1: true, 2: true },
   },
 
   init(id) {
@@ -13,6 +19,11 @@ const MapControl = {
       maxZoom: 18,
       attribution: '© OpenStreetMap contributors',
     }).addTo(this.map);
+  },
+
+  setVisibility(partial) {
+    if (partial.hops) Object.assign(this.visibility.hops, partial.hops);
+    if (partial.sites) Object.assign(this.visibility.sites, partial.sites);
   },
 
   clearAll() {
@@ -39,8 +50,8 @@ const MapControl = {
   },
 
   /**
-   * Annulus: outer ring CCW, inner ring reversed (hole) for Leaflet polygon.
-   * If inner ≈ 0 or missing, draws a filled disk.
+   * Annulus: outer ring, inner ring reversed (hole) for Leaflet polygon.
+   * hop2 with fillOpacity 0 still uses annulus so dashed outer+inner edges show the band.
    */
   drawAnnulus(centerLon, outerPoints, innerPoints, style) {
     if (!outerPoints || outerPoints.length < 3) return null;
@@ -54,6 +65,8 @@ const MapControl = {
   },
 
   drawCoverage(coverageData, index) {
+    if (this.visibility.sites[index] === false) return;
+
     const color = this.COLORS[index % this.COLORS.length];
     const centerLon = coverageData.txLocation.lon;
     const polygons = [];
@@ -61,6 +74,8 @@ const MapControl = {
 
     for (const z of zones) {
       if (!z.reachable || !z.outerRing || z.outerRing.length < 3) continue;
+      if (this.visibility.hops[z.hop] === false) continue;
+
       const hopStyle = this.HOP_STYLE[z.hop] || this.HOP_STYLE[1];
       const poly = this.drawAnnulus(centerLon, z.outerRing, z.innerRing, {
         color,
@@ -68,6 +83,7 @@ const MapControl = {
         fillOpacity: hopStyle.fillOpacity,
         weight: hopStyle.weight,
         dashArray: hopStyle.dashArray || undefined,
+        interactive: true,
       });
       if (poly) {
         poly.bindPopup(
@@ -84,7 +100,16 @@ const MapControl = {
       { radius: 6, color, fillColor: color, fillOpacity: 1, weight: 2 }
     ).addTo(this.map);
     marker.bindPopup(this.popupHtml(coverageData, index));
-    this.layers.push({ polygons, marker });
+    this.layers.push({ polygons, marker, siteIndex: index });
+  },
+
+  /**
+   * Redraw all sites from cached results using current visibility (no recompute).
+   */
+  redrawAll(results) {
+    this.clearAll();
+    (results || []).forEach((r, i) => this.drawCoverage(r, i));
+    this.fitBounds();
   },
 
   popupHtml(coverageData, index) {

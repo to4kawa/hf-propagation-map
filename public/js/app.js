@@ -4,6 +4,7 @@ document.addEventListener('DOMContentLoaded', () => {
   MapControl.init('map');
   document.getElementById('btn-calculate').addEventListener('click', calculate);
   document.getElementById('btn-csv').addEventListener('click', () => exportCoverageCSV(lastResults));
+
   document.getElementById('lat1').value = '35.6762';
   document.getElementById('lon1').value = '139.6503';
   document.getElementById('freq1').value = '14';
@@ -13,8 +14,40 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('lat3').value = '40.7128';
   document.getElementById('lon3').value = '-74.0060';
   document.getElementById('freq3').value = '21';
+
+  bindDisplayToggles();
   calculate();
 });
+
+function bindDisplayToggles() {
+  const ids = [
+    ['show-hop1', () => ({ hops: { 1: document.getElementById('show-hop1').checked } })],
+    ['show-hop2', () => ({ hops: { 2: document.getElementById('show-hop2').checked } })],
+    ['show-site1', () => ({ sites: { 0: document.getElementById('show-site1').checked } })],
+    ['show-site2', () => ({ sites: { 1: document.getElementById('show-site2').checked } })],
+    ['show-site3', () => ({ sites: { 2: document.getElementById('show-site3').checked } })],
+  ];
+  for (const [id] of ids) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.addEventListener('change', applyDisplayToggles);
+  }
+}
+
+function applyDisplayToggles() {
+  MapControl.setVisibility({
+    hops: {
+      1: document.getElementById('show-hop1').checked,
+      2: document.getElementById('show-hop2').checked,
+    },
+    sites: {
+      0: document.getElementById('show-site1').checked,
+      1: document.getElementById('show-site2').checked,
+      2: document.getElementById('show-site3').checked,
+    },
+  });
+  MapControl.redrawAll(lastResults);
+}
 
 function zoneRow(label, zone) {
   if (!zone || !zone.reachable) {
@@ -49,6 +82,9 @@ function calculate() {
   const rxSensitivityDbm = parseFloat(document.getElementById('sensitivity').value) || -120;
   const rows = [];
 
+  // Keep toggle state in MapControl before draw
+  applyDisplayTogglesFromDomOnly();
+
   for (let i = 1; i <= 3; i++) {
     const lat = parseFloat(document.getElementById(`lat${i}`).value);
     const lon = parseFloat(document.getElementById(`lon${i}`).value);
@@ -65,10 +101,23 @@ function calculate() {
       rxSensitivityDbm,
     });
     lastResults.push(result);
-    MapControl.drawCoverage(result, i - 1);
     rows.push(resultHtml(i, result));
   }
 
   document.getElementById('results').innerHTML = rows.join('');
-  MapControl.fitBounds();
+  MapControl.redrawAll(lastResults);
+}
+
+function applyDisplayTogglesFromDomOnly() {
+  MapControl.setVisibility({
+    hops: {
+      1: document.getElementById('show-hop1').checked,
+      2: document.getElementById('show-hop2').checked,
+    },
+    sites: {
+      0: document.getElementById('show-site1').checked,
+      1: document.getElementById('show-site2').checked,
+      2: document.getElementById('show-site3').checked,
+    },
+  });
 }

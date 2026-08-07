@@ -1,5 +1,5 @@
 # HF propagation map — 1-hop / 2-hop skip-zone implementation plan
-# Status: approved for implementation
+# Status: phase1 done; phase2 (display/UX) approved for implementation
 # Date: 2026-08-08
 # Context: Filled disks incorrectly imply coverage inside the skip zone.
 #          HF skywave lands in hop annuli; 2-hop is included in v1 of this work.
@@ -27,16 +27,15 @@ physics_model:
     min_km: "one_hop_max + one_hop_min  # outer start after 1-hop landings"
   path_loss:
     free_space: "20*log10(D_km) + 20*log10(f_MHz) + 32.44"
-    # Effective path length for hop n uses total ground range D (multi-hop path ~ longer);
-    # absorption and reflection scale with hop count.
     absorption_db_per_hop: { day: 10, night: 3 }
     reflection_loss_db_per_hop: 3
-    effective_distance_for_fspl: "D_km * (1 + 0.15 * (hop - 1))  # mild multi-hop path stretch"
+    # phase2: stronger multi-hop penalty so hop2 does not always hit geometric max at -120 dBm
+    multi_hop_extra_db_per_hop_beyond_1: 12
+    effective_distance_for_fspl: "D_km * (1 + 0.35 * (hop - 1))"
   muf:
     foF2_day: "0.5 * (1 + 0.01 * SSN) * 10"
     foF2_night: 3
     muf_at_distance: "foF2 * (1 + 2.2 * clamp(d / one_hop_max, 0, 1))"
-    # For hop=2, evaluate MUF at per-hop segment length ≈ D/hop
   reachability: "rx_dbm >= sensitivity_dbm AND freq_MHz <= muf"
 
 data_model:
@@ -50,15 +49,19 @@ data_model:
         minKm: number
         maxKm: number
         reachable: boolean
+        outerRing: array
+        innerRing: array
       - hop: 2
         minKm: number
         maxKm: number
         reachable: boolean
-    # Summary compatibility fields
+        outerRing: array
+        innerRing: array
     minDistanceKm: "innermost reachable zone min (0 if none)"
     maxDistanceKm: "outermost reachable zone max (0 if none)"
-    # Legacy outer ring samples kept for CSV / debug (outermost max)
-    coveragePoints: "azimuth samples at outermost maxKm (optional; may be empty)"
+    coveragePoints: "azimuth samples at outermost maxKm"
+  sampling:
+    azimuth_steps: "adaptive: clamp(round(distanceKm / 25), 96, 256)  # denser for large 2hop rings"
 
 visualization:
   type: annulus_per_zone
@@ -66,13 +69,22 @@ visualization:
   hop1:
     fillOpacity: 0.28
     weight: 2
+    role: primary_coverage
   hop2:
-    fillOpacity: 0.12
-    weight: 1.5
+    # phase2: outline-only reference (no fill wash)
+    fillOpacity: 0
+    weight: 2
     dashArray: "6 4"
+    role: secondary_reference
   site_colors: ["#e6194B", "#3cb44b", "#4363d8"]
   antimeridian: unwrap_longitude_relative_to_tx
   leaflet: "L.polygon([outerRing, innerRingReversed]) for hole"
+  layer_toggles:
+    show_hop1: true
+    show_hop2: true
+    show_site_1: true
+    show_site_2: true
+    show_site_3: true
 
 ui_results:
   per_site_table:
@@ -81,6 +93,9 @@ ui_results:
     - hop1_min_max
     - hop2_min_max_or_none
     - skip_distance_note
+  display_controls:
+    - hop_layer_checkboxes
+    - site_visibility_checkboxes
   csv_columns:
     - site
     - hop
@@ -96,30 +111,40 @@ ui_results:
     - tx_power_W
     - day_night
 
-implementation_steps:
+# ---------------------------------------------------------------------------
+# Phase 1 — implemented (commit c51543e)
+# ---------------------------------------------------------------------------
+implementation_steps_phase1:
   - id: 1
     file: docs/plans/hop-zones-1-2.yaml
     action: record_this_plan
+    status: done
   - id: 2
     file: public/js/propagation.js
     action: zones_array_1hop_2hop_power_muf
+    status: done
   - id: 3
     file: public/js/map.js
     action: drawAnnulus_common_draw_zones
+    status: done
   - id: 4
     file: public/js/app.js
     action: results_table_per_hop
+    status: done
   - id: 5
     file: public/js/csv.js
     action: export_zones_rings
+    status: done
   - id: 6
     file: tests/propagation.test.js
     action: zone_ordering_caps_power
+    status: done
   - id: 7
     file: docs/propagation-model.md
     action: document_zones
+    status: done
 
-tests:
+tests_phase1:
   - one_hop_max_between_3500_4200
   - hop1_max_le_one_hop_geometric
   - hop2_max_le_2x_one_hop
@@ -129,7 +154,96 @@ tests:
   - high_freq_may_drop_hop2_or_all
   - zones_empty_when_freq_above_muf
 
+# ---------------------------------------------------------------------------
+# Verification — 2hop screenshot review (2026-08-08)
+# Artifact: test_result/2hop_propagation_wrong.png
+# Overall judgment: ~70% OK
+# ---------------------------------------------------------------------------
+verification_2hop_screenshot:
+  artifact: test_result/2hop_propagation_wrong.png
+  overall: about_70_percent_ok
+  what_worked:
+    - Japan site1 14MHz: clear skip hole around Tokyo
+    - Solid red annulus reads as 1-hop band
+    - Outer dashed ring conveys 2-hop intent
+    - Site colors distinguishable (red/green/blue)
+  what_failed:
+    - London/NY large solid washes make the map unreadable when 3 sites overlap
+    - Straight chord lines across continents on large 2-hop rings (72-point polyline + Mercator)
+    - hop2 almost always reaches ~7650 km at default -120 dBm (geometric cap, weak multi-hop loss)
+    - Overlap purple muddles which site/hop is which
+  root_causes:
+    - display: hop2 fillOpacity too high for hemisphere-scale rings
+    - display: fixed 72 azimuth samples too coarse for ~7000 km rings
+    - display: no per-hop / per-site visibility controls
+    - model: multi-hop path loss too mild vs sensitivity floor
+  not_primary_issues:
+    - skip-zone concept itself (correct for Japan-centered 1-hop)
+    - zones[] data model
+
+# ---------------------------------------------------------------------------
+# Phase 2 — next design (approved to implement after this record)
+# Priority: A + B + C + D + E from review
+# ---------------------------------------------------------------------------
+phase2_design:
+  goals:
+    - reduce world-scale visual wash from 2-hop
+    - reduce long straight chords on large rings
+    - let user isolate hop and site layers
+    - make hop2 range less “always maxed” at default settings
+  items:
+    - id: A
+      name: denser_azimuth_sampling
+      detail: >
+        Adaptive azimuthSteps = clamp(round(distanceKm/25), 96, 256)
+        so large 2-hop rings use more points and fewer long chords.
+    - id: B
+      name: site_visibility_toggles
+      detail: Checkboxes 地点1/2/3; redraw from lastResults without recompute.
+    - id: C
+      name: hop_layer_toggles
+      detail: Checkboxes 1ホップ / 2ホップ; filter polygons by hop.
+    - id: D
+      name: stronger_two_hop_loss
+      detail: >
+        path stretch 0.35*(hop-1); extra multi-hop loss 12 dB per hop beyond 1
+        so hop2 outer edge can shrink under power/MUF.
+    - id: E
+      name: hop2_outline_only
+      detail: hop2 fillOpacity=0, dashed stroke only (reference ring, not a wash).
+  implementation_steps_phase2:
+    - id: p2-1
+      file: docs/plans/hop-zones-1-2.yaml
+      action: record_verification_and_phase2_design
+    - id: p2-2
+      file: public/js/propagation.js
+      action: adaptive_steps_stronger_hop2_loss
+    - id: p2-3
+      file: public/js/map.js
+      action: outline_hop2_visibility_filters_redraw
+    - id: p2-4
+      file: public/index.html
+      action: display_control_checkboxes
+    - id: p2-5
+      file: public/js/app.js
+      action: wire_toggles_redraw
+    - id: p2-6
+      file: public/css/style.css
+      action: toggle_row_styles
+    - id: p2-7
+      file: tests/propagation.test.js
+      action: adaptive_steps_and_hop2_loss_tests
+    - id: p2-8
+      file: docs/propagation-model.md
+      action: document_phase2
+  tests_phase2:
+    - adaptive_steps_increase_with_distance
+    - hop2_extra_loss_weaker_than_hop1_at_same_d
+    - hop2_may_be_shorter_than_geometric_cap_with_defaults
+    - existing_zone_ordering_still_holds
+
 future:
   - elevation_sweep_model_replace_scale_heuristics
   - optional_groundwave_disk
   - signal_strength_contours_inside_annuli
+  - geodesic polyline library if chords remain an issue at polar latitudes
