@@ -59,21 +59,23 @@ npm run dev
 | `npm run build` | 静的サイト用 no-op（`scripts/noop-build.mjs`） |
 | `npm test` | 測地・伝播のユニットテスト |
 
-## Cloudflare Pages デプロイ
+## Cloudflare デプロイ
+
+静的アセットは `public/`。ルートの `wrangler.toml` で Workers Static Assets として配信します。
 
 | 設定 | 値 |
 |------|-----|
-| Framework preset | None |
-| Build command | （空欄）または `npm run build` |
+| Build command | `npm run build`（no-op 可） |
 | Build output directory | `public` |
-| Root directory | `/` |
+| Deploy command | `npx wrangler deploy` |
+| アセット | `wrangler.toml` → `[assets] directory = "./public"` |
 
-GitHub 連携で `main` へ push すると、`.github/workflows/deploy.yml` 経由でもデプロイ可能です。要 Secrets:
+公開例: https://hf-propagation-map.to-4kawa.workers.dev
+
+GitHub Actions（`.github/workflows/deploy.yml`）を使う場合は Secrets:
 
 - `CLOUDFLARE_API_TOKEN`
 - `CLOUDFLARE_ACCOUNT_ID`
-
-プロジェクト名: `hf-propagation-map`
 
 ## リポジトリ構成（現状）
 

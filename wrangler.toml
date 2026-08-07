@@ -1,0 +1,11 @@
+# Cloudflare Workers Static Assets (Pages-compatible deploy)
+name = "hf-propagation-map"
+compatibility_date = "2026-08-07"
+workers_dev = true
+preview_urls = true
+
+[assets]
+directory = "./public"
+
+[observability]
+enabled = true
