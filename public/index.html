@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HF周波数到達範囲簡易マップ</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+<body>
+  <main class="app">
+    <aside class="sidebar">
+      <h1>HF伝播到達範囲マップ</h1>
+      <section class="panel">
+        <h2>共通パラメータ</h2>
+        <label>送信電力(W) <input id="tx-power" type="number" min="1" max="1500" value="100"></label>
+        <label>アンテナ利得(dBi) <input id="tx-gain" type="number" min="-10" max="20" value="0"></label>
+        <label>受信感度(dBm) <input id="sensitivity" type="number" value="-120"></label>
+        <label>太陽黒点数 <input id="sunspot" type="number" min="0" max="200" value="70"></label>
+        <div class="radio-row">
+          <label><input type="radio" name="time" id="time-day" checked> 昼間</label>
+          <label><input type="radio" name="time" id="time-night"> 夜間</label>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>地点1</h2>
+        <label>緯度 <input id="lat1" type="number" step="0.000001" min="-90" max="90"></label>
+        <label>経度 <input id="lon1" type="number" step="0.000001" min="-180" max="180"></label>
+        <label>周波数(MHz) <input id="freq1" type="number" step="0.1" min="3" max="30"></label>
+      </section>
+      <section class="panel">
+        <h2>地点2</h2>
+        <label>緯度 <input id="lat2" type="number" step="0.000001" min="-90" max="90"></label>
+        <label>経度 <input id="lon2" type="number" step="0.000001" min="-180" max="180"></label>
+        <label>周波数(MHz) <input id="freq2" type="number" step="0.1" min="3" max="30"></label>
+      </section>
+      <section class="panel">
+        <h2>地点3</h2>
+        <label>緯度 <input id="lat3" type="number" step="0.000001" min="-90" max="90"></label>
+        <label>経度 <input id="lon3" type="number" step="0.000001" min="-180" max="180"></label>
+        <label>周波数(MHz) <input id="freq3" type="number" step="0.1" min="3" max="30"></label>
+      </section>
+      <div class="actions">
+        <button id="btn-calculate">計算</button>
+        <button id="btn-csv">CSV出力</button>
+      </div>
+      <section id="results" class="results"></section>
+    </aside>
+    <section class="map-wrap"><div id="map"></div></section>
+  </main>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="js/geo.js"></script>
+  <script src="js/propagation.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/csv.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

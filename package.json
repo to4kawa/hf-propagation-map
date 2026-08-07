@@ -1,0 +1,15 @@
+{
+  "name": "hf-propagation-map",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "HF周波数到達範囲簡易マップ",
+  "scripts": {
+    "dev": "npx --yes serve public -l 8080",
+    "build": "node scripts/noop-build.mjs",
+    "test": "node --test tests/geo.test.js tests/propagation.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

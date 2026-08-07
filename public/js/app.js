@@ -1,0 +1,32 @@
+let lastResults = [];
+document.addEventListener('DOMContentLoaded', () => {
+  MapControl.init('map');
+  document.getElementById('btn-calculate').addEventListener('click', calculate);
+  document.getElementById('btn-csv').addEventListener('click', () => exportCoverageCSV(lastResults));
+  document.getElementById('lat1').value = '35.6762'; document.getElementById('lon1').value = '139.6503'; document.getElementById('freq1').value = '14';
+  document.getElementById('lat2').value = '51.5074'; document.getElementById('lon2').value = '-0.1278'; document.getElementById('freq2').value = '7';
+  document.getElementById('lat3').value = '40.7128'; document.getElementById('lon3').value = '-74.0060'; document.getElementById('freq3').value = '21';
+  calculate();
+});
+function calculate(){
+  lastResults = [];
+  MapControl.clearAll();
+  const isDaytime = document.getElementById('time-day').checked;
+  const txPowerW = parseFloat(document.getElementById('tx-power').value) || 100;
+  const txGainDbi = parseFloat(document.getElementById('tx-gain').value) || 0;
+  const sunspotNumber = parseInt(document.getElementById('sunspot').value) || 70;
+  const rxSensitivityDbm = parseFloat(document.getElementById('sensitivity').value) || -120;
+  const rows = [];
+  for (let i = 1; i <= 3; i++) {
+    const lat = parseFloat(document.getElementById(`lat${i}`).value);
+    const lon = parseFloat(document.getElementById(`lon${i}`).value);
+    const freqMHz = parseFloat(document.getElementById(`freq${i}`).value);
+    if ([lat, lon, freqMHz].some(Number.isNaN)) continue;
+    const result = Propagation.calculateCoverage({ lat, lon, freqMHz, txPowerW, txGainDbi, isDaytime, sunspotNumber, rxSensitivityDbm });
+    lastResults.push(result);
+    MapControl.drawCoverage(result, i - 1);
+    rows.push(`<div class="result-item"><h3>地点${i}</h3><table><tr><td>周波数</td><td>${result.frequency} MHz</td></tr><tr><td>foF2</td><td>${result.foF2.toFixed(2)} MHz</td></tr><tr><td>最大到達距離</td><td>${result.maxDistanceKm.toFixed(0)} km</td></tr><tr><td>最小到達距離</td><td>${result.minDistanceKm.toFixed(0)} km</td></tr></table></div>`);
+  }
+  document.getElementById('results').innerHTML = rows.join('');
+  MapControl.fitBounds();
+}
