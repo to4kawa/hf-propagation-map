@@ -242,6 +242,28 @@ phase2_design:
     - hop2_may_be_shorter_than_geometric_cap_with_defaults
     - existing_zone_ordering_still_holds
 
+# ---------------------------------------------------------------------------
+# Verification — 2hop-only antimeridian (2026-08-08)
+# Artifact: test_result/2hop_only_propagation_wrong.png
+# ---------------------------------------------------------------------------
+verification_2hop_only_antimeridian:
+  artifact: test_result/2hop_only_propagation_wrong.png
+  setup: >
+    Site1 Hokkaido ~45.42N 141.67E, 2.6 MHz night; hop1 off, hop2 on;
+    sites 2/3 hidden.
+  symptom: >
+    Red dashed line runs horizontally across the Atlantic/Eurasia (world chord)
+    in addition to a plausible Asia-centered hop2 ellipse.
+  root_cause: >
+    hop2 max ~7650 km at this lat encloses the North Pole. Sequential lon
+    unwrap then spans ~360°, so a single Leaflet polygon/polyline is drawn
+    as a world-width band (same class of bug as Japan day-line fill, but
+    triggered by pole enclosure rather than Pacific dateline alone).
+  fix: >
+    Detect ringEnclosesPole / unwrappedLonSpan>170; draw hop rings as
+    antimeridian-split polylines in lon [-180,180] instead of continuous
+    unwrap; filled annulus only when center-unwrap is safe.
+
 future:
   - elevation_sweep_model_replace_scale_heuristics
   - optional_groundwave_disk
